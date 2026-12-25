@@ -1,207 +1,310 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh">
 <head>
-    <meta charset="UTF-8">
-    <title>动态粒子圣诞树</title>
-    <style>
-        body { margin: 0; overflow: hidden; background: #000; }
-        canvas { display: block; }
-        #bg {
-            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
-            /* 这里可以换成你自己的背景图 URL，比如 url('your-image.jpg') */
-            background: linear-gradient(to bottom, #000428, #004e92);
-            z-index: -1;
-        }
-    </style>
+<meta charset="UTF-8">
+<title>Merry Christmas — Particle Tree</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#02070f}
+  #cv{display:block;width:100vw;height:100vh}
+  #msg{
+    position:fixed;left:0;right:0;bottom:7vh;text-align:center;
+    pointer-events:none;font-family:"Brush Script MT","Segoe Script","Snell Roundhand",cursive;
+    font-size:min(7.5vw,84px);letter-spacing:4px;
+    background:linear-gradient(180deg,#ffffff,#ffe9a8 45%,#ffc46b 75%,#fff6d8);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    opacity:0;transform:translateY(24px) scale(.92);
+    transition:opacity 2.6s ease,transform 2.6s ease;
+    filter:drop-shadow(0 0 18px rgba(255,210,120,.0));
+  }
+  #msg.show{opacity:1;transform:translateY(0) scale(1);
+    filter:drop-shadow(0 0 26px rgba(255,210,120,.55))}
+  #replay{
+    position:fixed;right:16px;bottom:14px;z-index:5;border:1px solid rgba(255,255,255,.3);
+    background:rgba(255,255,255,.07);color:#e8e2d0;font-size:13px;padding:7px 15px;
+    border-radius:18px;cursor:pointer;font-family:sans-serif;backdrop-filter:blur(4px)
+  }
+  #replay:hover{background:rgba(255,255,255,.18)}
+</style>
 </head>
 <body>
-    <div id="bg"></div>
-    <canvas id="canvas"></canvas>
-
+<canvas id="cv"></canvas>
+<div id="msg">Merry Christmas</div>
+<button id="replay">↻ 重新播放</button>
 <script>
-const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d');
-let width, height, cx, cy;
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+let W,H,DPR;
+function resize(){DPR=Math.min(devicePixelRatio||1,2);
+  W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;
+  ctx.setTransform(DPR,0,0,DPR,0,0);buildTargets();}
+addEventListener('resize',()=>{resize();initParticles();});
+const msg=document.getElementById('msg');
 
-// 配置参数
-const config = {
-    particleCount: 800,   // 树的粒子数
-    treeHeight: 300,      // 树高
-    fov: 500,             // 透视距离
-    gatherSpeed: 0.05,    // 聚拢速度
-    rotateSpeed: 0.005    // 旋转速度
+/* ============ 树形目标点：下垂松枝 + 螺旋灯带 + 星星 ============ */
+let targets=[];
+const GOLD='G',ORNAMENT='O';
+function buildTargets(){
+  targets=[];
+  const topY=H*0.16, baseY=H*0.80;
+  const treeW=Math.min(W*0.36,H*0.46);
+  const cx=W/2;
+  const tiers=12;
+
+  /* ---- 松枝：每层若干条左右交替的下垂弧线 ---- */
+  for(let t=0;t<tiers;t++){
+    const f0=t/tiers, f1=(t+1)/tiers;
+    const yTop=topY+(baseY-topY)*f0;
+    const tierH=(baseY-topY)/tiers;
+    const yBot=yTop+tierH*1.35;              // 层间重叠，显得茂密
+    const w=treeW*(0.10+0.90*f1);            // 底部最宽
+    const branches=12+Math.round(t*1.8);
+    for(let b=0;b<branches;b++){
+      const side=(b%2===0)?-1:1;
+      const L=w*(0.55+Math.random()*0.45);
+      const droop=tierH*(0.55+Math.random()*0.75);
+      const lift=(Math.random()-0.5)*tierH*0.3;
+      const steps=15+Math.round(Math.random()*9);
+      for(let s=0;s<=steps;s++){
+        const u=s/steps;
+        const x=side*L*u + (Math.random()-0.5)*2.2;
+        const y=yTop+lift+droop*u*u + (Math.random()-0.5)*2.2;
+        targets.push({x:cx+x,y});
+        // 针叶碎点
+        if(Math.random()<0.85)
+          targets.push({x:cx+x+(Math.random()-0.5)*5,y:y+(Math.random()-0.5)*5});
+        if(Math.random()<0.4)
+          targets.push({x:cx+x*0.92+(Math.random()-0.5)*4,y:y-2-Math.random()*4});
+      }
+    }
+    /* 层与层衔接处补一点碎叶 */
+    for(let i=0;i<50;i++){
+      const x=(Math.random()*2-1)*w*0.5;
+      targets.push({x:cx+x,y:yTop+Math.random()*tierH*0.5});
+    }
+  }
+
+  /* ---- 树干 ---- */
+  for(let i=0;i<220;i++){
+    targets.push({x:cx+(Math.random()*2-1)*treeW*0.045,
+      y:baseY+H*0.005+Math.random()*H*0.065});
+  }
+
+  /* ---- 白色螺旋灯带（像图里那样绕树一圈圈） ---- */
+  const spiralN=420;
+  for(let i=0;i<spiralN;i++){
+    const f=i/spiralN;
+    const y=topY+H*0.02+(baseY-topY-H*0.06)*f;
+    const r=treeW*((y-topY)/(baseY-topY))*0.62+3;
+    const a=f*Math.PI*11+0.5;
+    targets.push({x:cx+Math.cos(a)*r,y,type:GOLD});
+  }
+
+  /* ---- 金色装饰球 ---- */
+  for(let i=0;i<26;i++){
+    const f=0.1+Math.random()*0.85;
+    const y=topY+(baseY-topY)*f;
+    const r=treeW*f*0.75;
+    const a=Math.random()*Math.PI*2;
+    targets.push({x:cx+Math.cos(a)*r*0.8,y,type:ORNAMENT});
+  }
+
+  /* ---- 顶部大星星（五角 + 光芒） ---- */
+  const sy=topY-H*0.045, sr=Math.min(W,H)*0.05;
+  function starXY(a,r){return [cx+Math.cos(a)*r, sy+Math.sin(a)*r];}
+  // 五角轮廓
+  for(let k=0;k<5;k++){
+    const a1=-Math.PI/2+k*Math.PI*2/5;
+    const a2=-Math.PI/2+(k+1)*Math.PI*2/5;
+    for(let s=0;s<18;s++){
+      const u=s/18, a=a1+(a2-a1)*u;
+      const r=sr*(1-0.62*u);   // 五角星边：尖角到内凹
+      targets.push({x:cx+Math.cos(a)*r,y:sy+Math.sin(a)*r,type:'S'});
+    }
+  }
+  // 光芒
+  for(let k=0;k<5;k++){
+    const a=-Math.PI/2+k*Math.PI*2/5;
+    for(let s=1;s<=14;s++){
+      const r=sr*(0.9+s*0.28);
+      targets.push({x:cx+Math.cos(a)*r,y:sy+Math.sin(a)*r,type:'S'});
+    }
+  }
+}
+
+/* ============ 粒子 ============ */
+let parts=[];
+function initParticles(){
+  parts=targets.map(t=>{
+    const type=t.type||'';
+    let delay;
+    if(type==='S') delay=Math.random()*400;
+    else if(type===GOLD) delay=500+Math.random()*1500;
+    else if(type===ORNAMENT) delay=1500+Math.random()*2500;
+    else delay=Math.random()*2600;
+    return {
+      x:Math.random()*W,y:Math.random()*H,vx:0,vy:0,
+      tx:t.x,ty:t.y,type,
+      size:type===ORNAMENT?2.4+Math.random()*1.4:Math.random()*1.7+0.6,
+      ph:Math.random()*Math.PI*2,
+      delay,
+      trail:Math.random()<0.25   // 少量拖尾光点增加层次感
+    };
+  });
+}
+
+/* ============ 烟花 ============ */
+let rockets=[],booms=[];
+function launchFirework(){
+  rockets.push({x:W*(0.12+Math.random()*0.76),y:H+10,
+    vy:-(H*0.011+Math.random()*H*0.005),hue:Math.random()*360});
+}
+function explode(x,y,hue){
+  const n=130+Math.random()*110|0, arr=[];
+  for(let i=0;i<n;i++){
+    const a=Math.random()*Math.PI*2,sp=1.6+Math.random()*5.8;
+    arr.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,
+      life:1,decay:0.008+Math.random()*0.013,
+      hue:(hue+Math.random()*50-25+360)%360});
+  }
+  booms.push({pts:arr});
+}
+
+/* ============ 雪花 ============ */
+let flakes=[];
+function initFlakes(){flakes=[];
+  for(let i=0;i<150;i++)flakes.push({x:Math.random()*W,y:Math.random()*H,
+    r:Math.random()*2.3+0.6,s:Math.random()*0.8+0.3,ph:Math.random()*7});}
+
+/* ============ 背景：极光夜空 ============ */
+const bg=document.createElement('canvas');
+function paintBG(){
+  bg.width=W;bg.height=H;
+  const b=bg.getContext('2d');
+  let g=b.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#010510');g.addColorStop(0.5,'#03101d');
+  g.addColorStop(0.82,'#05231b');g.addColorStop(1,'#010f0a');
+  b.fillStyle=g;b.fillRect(0,0,W,H);
+  for(let i=0;i<260;i++){
+    b.fillStyle=`rgba(255,255,255,${Math.random()*0.65+0.08})`;
+    b.beginPath();b.arc(Math.random()*W,Math.random()*H*0.62,
+      Math.random()*1.3+0.2,0,7);b.fill();
+  }
+  // 绿色极光帘幕
+  for(let k=0;k<3;k++){
+    b.save();b.globalCompositeOperation='lighter';
+    const y0=H*(0.04+k*0.055);
+    const grd=b.createLinearGradient(0,y0,0,y0+H*0.5);
+    grd.addColorStop(0,`rgba(45,255,170,${0.16-k*0.035})`);
+    grd.addColorStop(0.55,`rgba(70,190,255,${0.05})`);
+    grd.addColorStop(1,'rgba(0,0,0,0)');
+    b.fillStyle=grd;b.beginPath();b.moveTo(0,y0);
+    for(let x=0;x<=W;x+=18)
+      b.lineTo(x,y0+Math.sin(x*0.006+k*2.1)*H*0.055+Math.sin(x*0.017+k)*H*0.02);
+    for(let x=W;x>=0;x-=18)
+      b.lineTo(x,y0+H*0.52+Math.sin(x*0.005+k)*H*0.075);
+    b.closePath();b.fill();b.restore();
+  }
+  // 右侧发光圆月/光斑（像图里那团白光）
+  b.save();b.globalCompositeOperation='lighter';
+  const mx=W*0.82,my=H*0.33,mr=Math.min(W,H)*0.075;
+  const mg=b.createRadialGradient(mx,my,0,mx,my,mr*3.2);
+  mg.addColorStop(0,'rgba(255,255,255,0.85)');
+  mg.addColorStop(0.25,'rgba(210,240,255,0.28)');
+  mg.addColorStop(1,'rgba(200,230,255,0)');
+  b.fillStyle=mg;b.beginPath();b.arc(mx,my,mr*3.2,0,7);b.fill();
+  b.restore();
+  // 地面剪影
+  g=b.createLinearGradient(0,H*0.84,0,H);
+  g.addColorStop(0,'rgba(1,8,10,0)');g.addColorStop(0.45,'rgba(1,8,10,0.92)');
+  g.addColorStop(1,'#000804');
+  b.fillStyle=g;b.fillRect(0,H*0.82,W,H*0.18);
+}
+
+/* ============ 主循环 ============ */
+let start=performance.now(),phase=0,fwTimer=0;
+function frame(now){
+  const t=now-start;
+  ctx.drawImage(bg,0,0,W,H);
+
+  // 雪花
+  ctx.fillStyle='rgba(255,255,255,0.75)';
+  for(const f of flakes){
+    f.y+=f.s;f.x+=Math.sin(t*0.001+f.ph)*0.4;
+    if(f.y>H){f.y=-5;f.x=Math.random()*W;}
+    ctx.globalAlpha=0.3+f.s*0.42;
+    ctx.beginPath();ctx.arc(f.x,f.y,f.r,0,7);ctx.fill();
+  }
+  ctx.globalAlpha=1;
+
+  // 粒子汇聚
+  const gather=Math.min(t/6000,1);
+  ctx.globalCompositeOperation='lighter';
+  for(const p of parts){
+    if(t<p.delay) continue;
+    p.vx=(p.vx+(p.tx-p.x)*0.0016)*0.88;
+    p.vy=(p.vy+(p.ty-p.y)*0.0016)*0.88;
+    p.x+=p.vx;p.y+=p.vy;
+    let sz=p.size,alpha=1,col='#eaf3ff';
+    if(p.type==='S'){
+      sz=1.3+Math.sin(t*0.009+p.ph)*0.7;col='#fff3c0';
+    }else if(p.type===GOLD){
+      const tw=0.45+0.55*Math.sin(t*0.007+p.ph);
+      alpha=0.35+0.65*tw;sz=1.7+tw*0.9;col='#ffd97a';
+    }else if(p.type===ORNAMENT){
+      const tw=0.5+0.5*Math.sin(t*0.005+p.ph);
+      alpha=0.4+0.6*tw;sz=p.size*(0.85+0.3*tw);col='#ffcf5e';
+    }else{
+      alpha=0.5+0.5*Math.sin(t*0.004+p.ph*3);
+      if(p.trail){sz*=0.7;alpha*=0.55;}
+    }
+    ctx.globalAlpha=alpha;
+    ctx.fillStyle=col;
+    ctx.beginPath();ctx.arc(p.x,p.y,sz,0,7);ctx.fill();
+  }
+  ctx.globalAlpha=1;
+  ctx.globalCompositeOperation='source-over';
+
+  // 树成型后放烟花
+  if(t>6800){
+    fwTimer-=16;
+    if(fwTimer<=0){launchFirework();fwTimer=800+Math.random()*900;}
+  }
+  for(let i=rockets.length-1;i>=0;i--){
+    const r=rockets[i];
+    r.y+=r.vy;r.vy*=0.985;
+    ctx.fillStyle=`hsl(${r.hue},100%,72%)`;
+    ctx.beginPath();ctx.arc(r.x,r.y,2.2,0,7);ctx.fill();
+    ctx.globalAlpha=0.35;ctx.beginPath();
+    ctx.arc(r.x,r.y+9,1.4,0,7);ctx.fill();ctx.globalAlpha=1;
+    if(r.vy>-1.2){explode(r.x,r.y,r.hue);rockets.splice(i,1);}
+  }
+  for(let i=booms.length-1;i>=0;i--){
+    const b=booms[i];let alive=false;
+    ctx.globalCompositeOperation='lighter';
+    for(const q of b.pts){
+      q.x+=q.vx;q.y+=q.vy;q.vy+=0.045;q.vx*=0.985;q.vy*=0.985;
+      q.life-=q.decay;
+      if(q.life>0){alive=true;
+        ctx.globalAlpha=q.life;
+        ctx.fillStyle=`hsl(${q.hue},100%,${55+q.life*30}%)`;
+        ctx.beginPath();ctx.arc(q.x,q.y,2.1*q.life+0.4,0,7);ctx.fill();}
+    }
+    ctx.globalCompositeOperation='source-over';
+    if(!alive)booms.splice(i,1);
+  }
+  ctx.globalAlpha=1;
+
+  if(t>8600&&phase<1){phase=1;msg.classList.add('show');}
+  requestAnimationFrame(frame);
+}
+
+resize();paintBG();initParticles();initFlakes();
+requestAnimationFrame(frame);
+document.getElementById('replay').onclick=()=>{
+  start=performance.now();phase=0;
+  msg.classList.remove('show');
+  rockets=[];booms=[];fwTimer=0;
+  resize();paintBG();initParticles();initFlakes();
 };
-
-let particles = [];
-let fireworks = [];
-let texts = [];
-let state = 'gathering'; // 状态: gathering(聚拢) -> playing(烟花+文字)
-let startTime = Date.now();
-
-function resize() {
-    width = canvas.width = window.innerWidth;
-    height = canvas.height = window.innerHeight;
-    cx = width / 2;
-    cy = height / 2;
-}
-
-// 1. 初始化树的粒子
-function initTree() {
-    particles = [];
-    for (let i = 0; i < config.particleCount; i++) {
-        const t = i / config.particleCount;
-        const radius = Math.sqrt(t) * 120;
-        const angle = t * 25 * Math.PI;
-        const y = -t * config.treeHeight + config.treeHeight / 2;
-        
-        particles.push({
-            // 初始位置：随机散布在屏幕各处
-            x: (Math.random() - 0.5) * width,
-            y: (Math.random() - 0.5) * height,
-            z: (Math.random() - 0.5) * 1000,
-            // 目标位置：树上的坐标
-            tx: Math.cos(angle) * radius,
-            ty: y,
-            tz: Math.sin(angle) * radius,
-            color: `hsl(${120 + Math.random() * 40}, 100%, 60%)`,
-            size: Math.random() * 2 + 1.5
-        });
-    }
-}
-
-// 2. 烟花类
-class Firework {
-    constructor() {
-        this.x = Math.random() * width;
-        this.y = height;
-        this.targetY = Math.random() * (height / 2);
-        this.speed = 5 + Math.random() * 5;
-        this.color = `hsl(${Math.random() * 360}, 100%, 50%)`;
-        this.exploded = false;
-        this.particles = [];
-    }
-    update() {
-        if (!this.exploded) {
-            this.y -= this.speed;
-            if (this.y <= this.targetY) {
-                this.explode();
-            }
-        } else {
-            // 更新爆炸粒子
-            this.particles.forEach(p => {
-                p.x += p.vx;
-                p.y += p.vy;
-                p.vy += 0.05; // 重力
-                p.alpha -= 0.01;
-            });
-            this.particles = this.particles.filter(p => p.alpha > 0);
-        }
-    }
-    explode() {
-        this.exploded = true;
-        for (let i = 0; i < 50; i++) {
-            const angle = Math.random() * Math.PI * 2;
-            const speed = Math.random() * 5;
-            this.particles.push({
-                x: this.x, y: this.y,
-                vx: Math.cos(angle) * speed,
-                vy: Math.sin(angle) * speed,
-                alpha: 1
-            });
-        }
-    }
-    draw() {
-        if (!this.exploded) {
-            ctx.beginPath();
-            ctx.arc(this.x, this.y, 2, 0, Math.PI * 2);
-            ctx.fillStyle = this.color;
-            ctx.fill();
-        } else {
-            this.particles.forEach(p => {
-                ctx.beginPath();
-                ctx.arc(p.x, p.y, 1.5, 0, Math.PI * 2);
-                ctx.fillStyle = `rgba(255, 255, 255, ${p.alpha})`;
-                ctx.fill();
-            });
-        }
-    }
-}
-
-// 3. 文字类
-class Text {
-    constructor() {
-        this.text = "Merry Christmas";
-        this.alpha = 0;
-        this.y = cy + 150;
-    }
-    update() {
-        if (this.alpha < 1) this.alpha += 0.01;
-    }
-    draw() {
-        ctx.font = 'bold 40px "Brush Script MT", cursive';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = `rgba(255, 255, 255, ${this.alpha})`;
-        ctx.shadowBlur = 10;
-        ctx.shadowColor = 'white';
-        ctx.fillText(this.text, cx, this.y);
-        ctx.shadowBlur = 0;
-    }
-}
-
-// 主循环
-function animate() {
-    ctx.clearRect(0, 0, width, height);
-    
-    const now = Date.now();
-    const elapsed = now - startTime;
-
-    // 状态切换逻辑：5秒后开始放烟花和出文字
-    if (elapsed > 5000 && state === 'gathering') {
-        state = 'playing';
-        texts.push(new Text());
-    }
-
-    // 绘制树
-    const rotation = now * config.rotateSpeed;
-    particles.forEach(p => {
-        // 聚拢动画
-        p.x += (p.tx - p.x) * config.gatherSpeed;
-        p.y += (p.ty - p.y) * config.gatherSpeed;
-        p.z += (p.tz - p.z) * config.gatherSpeed;
-
-        // 3D 旋转
-        const cos = Math.cos(rotation);
-        const sin = Math.sin(rotation);
-        const x3d = p.x * cos - p.z * sin;
-        const z3d = p.x * sin + p.z * cos;
-
-        // 投影
-        const scale = config.fov / (config.fov + z3d);
-        const x2d = cx + x3d * scale;
-        const y2d = cy + p.y * scale;
-
-        ctx.beginPath();
-        ctx.arc(x2d, y2d, p.size * scale, 0, Math.PI * 2);
-        ctx.fillStyle = p.color;
-        ctx.fill();
-    });
-
-    // 播放模式：烟花
-    if (state === 'playing') {
-        if (Math.random() < 0.05) fireworks.push(new Firework());
-        fireworks.forEach(f => { f.update(); f.draw(); });
-        fireworks = fireworks.filter(f => !f.exploded || f.particles.length > 0);
-        
-        texts.forEach(t => { t.update(); t.draw(); });
-    }
-
-    requestAnimationFrame(animate);
-}
-
-window.addEventListener('resize', resize);
-resize();
-initTree();
-animate();
 </script>
 </body>
 </html>
